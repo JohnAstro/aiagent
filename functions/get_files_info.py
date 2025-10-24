@@ -3,31 +3,25 @@ from google.genai import types
 
 def get_files_info(working_directory, directory="."):
     try:
-        full_path = os.path.join(working_directory, directory)
-        absolute_path = os.path.abspath(full_path)
-        info = ""
+        wd_abs = os.path.abspath(working_directory)
+        target_abs = os.path.abspath(os.path.join(wd_abs, directory))
 
-        if directory == ".":
-            info += "Result for current directory:"
-        else:
-            info += f"Result for '{directory}' directory:"
+        if not target_abs.startswith(wd_abs + os.sep) and target_abs != wd_abs:
+            return f'Error: Cannot list "{directory}" as it is outside the permitted working directory'
 
+        if not os.path.isdir(target_abs):
+            return f'Error: "{directory}" is not a directory'
 
-        if working_directory not in absolute_path:
-            raise Exception(f'Cannot list "{directory}" as it is outside the permitted working directory')
-        if not os.path.isdir(full_path):
-            raise Exception(f'"{directory}" is not a directory')
+        entries = []
+        for name in os.listdir(target_abs):
+            path = os.path.join(target_abs, name)
+            size = os.path.getsize(path)
+            is_dir = os.path.isdir(path)
+            entries.append(f"- {name}: file_size={size} bytes, is_dir={is_dir}")
 
-
-        list_dir = os.listdir(full_path)
-        for file in list_dir:
-            file_size = os.path.getsize(full_path + f"/{file}")
-            is_dir = os.path.isdir(full_path + f"/{file}")
-            info += f"\n - {file}: file_size={file_size} bytes, is_dir={is_dir}"
-        return info
+        return "\n".join(entries)
     except Exception as e:
-        print(info)
-        print(f"    Error: {e}")
+        return f"Error: {e}"
 
 schema_get_files_info = types.FunctionDeclaration(
     name="get_files_info",

@@ -1,38 +1,48 @@
 import os
 import subprocess
+import sys
 from google.genai import types
 
 def run_python_file(working_directory, file_path, args=[]):
     try:
-        full_path = os.path.join(working_directory, file_path)
-        absolute_path = os.path.abspath(full_path)
+        wd_abs = os.path.abspath(working_directory)
+        target_abs = os.path.abspath(os.path.join(working_directory, file_path))
 
-        if working_directory not in absolute_path:
+        if not target_abs.startswith(wd_abs + os.sep):
             return f'Error: Cannot execute "{file_path}" as it is outside the permitted working directory'
-        if not os.path.exists(full_path):
-            return f'Error: File "{file_path}" not found'
-        if not full_path.endswith(".py"):
-            return f'Error: "{file_path}" is not a Python file.'
-        
-        python_script_args = ["python3", full_path] + args
-        completed_process = subprocess.run(args=python_script_args, timeout=30, capture_output=True)
-        stdout = completed_process.stdout.decode()
-        stderr = completed_process.stderr.decode()
-        result = f'STDOUT: {stdout}\nSTDERR: {stderr}\n'
 
-        if not stdout:
-            return "No output procuded."
-        if completed_process.returncode != 0:
-            result += f"Process exited with code {completed_process.returncode}"
-            return result
+        if not os.path.exists(target_abs):
+            return f'Error: File "{file_path}" not found.'
+
+        if not target_abs.endswith(".py"):
+            return f'Error: "{file_path}" is not a Python file.'
+
+        cmd = [sys.executable, os.path.relpath(target_abs, wd_abs)] + list(args)
+
+        completed = subprocess.run(
+            cmd,
+            timeout=30,
+            capture_output=True,
+            text=True,
+            cwd=wd_abs,
+        )
+
+        stdout = completed.stdout or ""
+        stderr = completed.stderr or ""
+        if not stdout and not stderr:
+            return "No output produced."
+
+        result = f"STDOUT: {stdout}\nSTDERR: {stderr}"
+        if completed.returncode != 0:
+            result += f"\nProcess exited with code {completed.returncode}"
         return result
-        
+
     except Exception as e:
-        print(f'Error: executing Python file: {e}')
+        return f"Error: executing Python file: {e}"
 
 schema_run_python_file = types.FunctionDeclaration(
     name="run_python_file",
-    description="Run Python file in the specified file path, constrained to the working directory.",
+    description="Run Python file in the specified file path with optional argument(s), constrained to the working directory.",
     parameters=types.Schema(
         type=types.Type.OBJECT,
         properties={
@@ -40,6 +50,11 @@ schema_run_python_file = types.FunctionDeclaration(
                 type=types.Type.STRING,
                 description="The file path to run the python file from, relative to the working directory. If not provided, raises a TypeError",
             ),
+            "args": types.Schema(
+                type=types.Type.ARRAY,
+                items=types.Schema(type=types.Type.STRING),
+                description="The optional argument(s) to pass to the python file",
+            )
         },
     ),
 )

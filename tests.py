@@ -7,11 +7,11 @@ from functions.run_python_file import run_python_file
 class TestGetFilesInfo(unittest.TestCase):
     def setUp(self):
         self.get_files_info = get_files_info
-        self.get_files_content = get_file_content
+        self.get_file_content = get_file_content
         self.write_file = write_file
         self.run_python_file = run_python_file
     def test_current_main(self):
-        result = self.run_python_file("calculator" "main.py")
+        result = self.run_python_file("calculator", "main.py")
         if result:
             print(result)
     def test_pkg_calculator(self):

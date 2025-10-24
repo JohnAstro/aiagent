@@ -3,23 +3,25 @@ from google.genai import types
 
 def write_file(working_directory, file_path, content):
     try:
-        full_path = os.path.join(working_directory, file_path)
-        absolute_path = os.path.abspath(full_path)
+        wd_abs = os.path.abspath(working_directory)
+        target_abs = os.path.abspath(os.path.join(working_directory, file_path))
 
-        if working_directory not in absolute_path:
-            raise Exception(f'Cannot read "{file_path}" as it is outside the permitted working directory')
-        if not os.path.exists(full_path):
-            with open(full_path, "w") as f:
-                f.close()
-                pass
+        # ensure target is within working directory
+        if os.path.commonpath([wd_abs, target_abs]) != wd_abs:
+            return f'Error: Cannot write to "{file_path}" as it is outside the permitted working directory'
 
-        with open(full_path, "w") as f:
+        # ensure parent directories exist
+        parent = os.path.dirname(target_abs)
+        if parent and not os.path.exists(parent):
+            os.makedirs(parent, exist_ok=True)
+
+        # write/overwrite content
+        with open(target_abs, "w") as f:
             f.write(content)
-            f.close()
 
         return f'Successfully wrote to "{file_path}" ({len(content)} characters written)'
     except Exception as e:
-        print(f"Error: {e}")
+        return f"Error: {e}"
 
 schema_write_file = types.FunctionDeclaration(
     name="write_file",

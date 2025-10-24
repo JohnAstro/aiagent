@@ -4,22 +4,21 @@ from google.genai import types
 
 def get_file_content(working_directory, file_path):
     try:
-        full_path = os.path.join(working_directory, file_path)
-        absolute_path = os.path.abspath(full_path)
-        print(absolute_path)
-        if working_directory not in absolute_path:
+        wd_abs = os.path.abspath(working_directory)
+        target_abs = os.path.abspath(os.path.join(working_directory, file_path))
+        
+        if not target_abs.startswith(wd_abs + os.sep) and target_abs != wd_abs:
             raise Exception(f'Cannot read "{file_path}" as it is outside the permitted working directory')
-        if not os.path.isfile(full_path):
+        if not os.path.isfile(target_abs):
             raise Exception(f'File not found or is not a regular file: "{file_path}"')
         
-        with open(full_path, "r") as f:
+        with open(target_abs, "r") as f:
             file_content_string = f.read(MAX_CHARS)
-            f.close()
             if len(file_content_string) == MAX_CHARS:
-                file_content_string += f'[...File "{file_path}" truncated at 10000 charaters]'
+                file_content_string += f'[...File "{file_path}" truncated at 10000 characters]'
         return file_content_string
     except Exception as e:
-        print(f"Error: {e}")
+        return(f"Error: {e}")
 
 schema_get_file_content = types.FunctionDeclaration(
     name="get_file_content",

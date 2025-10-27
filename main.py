@@ -36,40 +36,43 @@ def call_function(function_call_part, verbose=False):
             ]
         )
     
-    function_result = str(function(**kwargs))
-    return types.Content(
-        role="tool",
-        parts=[
-            types.Part.from_function_response(
-                name=function_name,
-                response={"result": function_result},
-            )
-        ]
-    )
+    try:
+        result = function(**kwargs)
+        safe = "" if result is None else str(result)
+        is_err = safe.startswith("Error:")
+        payload = {"error": safe} if is_err else {"result": safe}
+        return types.Content(
+            role="tool",
+            parts=[types.Part.from_function_response(name=function_name, response=payload)],
+        )
+    except Exception as e:
+        return types.Content(
+            role="tool",
+            parts=[types.Part.from_function_response(name=function_name, response={"error": str(e)})],
+        )
 
 def main():
     try:
-        available_fuinctions = types.Tool(
-            function_declarations=[
-                schema_get_files_info,
-                schema_get_file_content,
-                schema_run_python_file,
-                schema_write_file,
-            ]
-        )
-        
         if len(sys.argv) == 1:
             raise Exception("prompt not provided")
-        
-        verbose = False
-        if "--verbose" in sys.argv:
-            verbose = True
+    except Exception as e:
+        print(f"Error: {e}", file=sys.stderr)
+        sys.exit(1)
 
-        load_dotenv()
-        api_key = os.environ.get("GEMINI_API_KEY")
-        client = genai.Client(api_key=api_key)
+    available_functions = types.Tool(
+        function_declarations=[
+            schema_get_files_info,
+            schema_get_file_content,
+            schema_run_python_file,
+            schema_write_file,
+        ]
+    )
 
-        system_prompt = """
+    verbose = False
+    if "--verbose" in sys.argv:
+        verbose = True
+
+    system_prompt = """
 You are a helpful AI coding agent.
 
 When a user asks a question or makes a request, make a function call plan. You can perform the following operations:
@@ -80,36 +83,61 @@ When a user asks a question or makes a request, make a function call plan. You c
 - Write or overwrite files
 
 All paths you provide should be relative to the working directory. You do not need to specify the working directory in your function calls as it is automatically injected for security reasons.
+When asked to fix a bug, do not create a new file. Find the bug within the files of the working directory, and fix it.
 """
-        user_prompt = sys.argv[1]
-        messages = [
-            types.Content(role="user", parts=[types.Part(text=user_prompt)]),
-        ]
-        
-        # get ai response
-        response = client.models.generate_content(model="gemini-2.0-flash-001", 
-                                                contents=messages,
-                                                config=types.GenerateContentConfig(
-                                                    tools=[available_fuinctions], system_instruction=system_prompt
-                                                    ),
-                                                )
-        
-        if verbose:
-                print(f"User prompt: {user_prompt}")
-                print(f"Prompt tokens: {response.usage_metadata.prompt_token_count}")
-                print(f"Response tokens: {response.usage_metadata.candidates_token_count}")
+    user_prompt = sys.argv[1]
+    messages = [
+        types.Content(
+            role="user", 
+            parts=[types.Part(text=user_prompt)]
+            ),
+    ]
 
-        if response.function_calls:
-            for function_call_part in response.function_calls:
-                funciton_call_result = call_function(function_call_part, verbose)
-                print(f"-> {funciton_call_result.parts[0].function_response.response}")
-        else:
-            print(f"Response: {response.text}")
+    load_dotenv()
+    api_key = os.environ.get("GEMINI_API_KEY")
+    client = genai.Client(api_key=api_key)
+
+    try:
+        # Loop call for agent's funciton call plan
+        for i in range(20):
+            response = client.models.generate_content(model="gemini-2.0-flash-001", 
+                                                    contents=messages,
+                                                    config=types.GenerateContentConfig(
+                                                        tools=[available_functions], system_instruction=system_prompt
+                                                        ),
+                                                    )
+
+            if response.candidates:
+                for candidate in response.candidates:
+                    messages.append(candidate.content)
+
+            if verbose:
+                    print(f"User prompt: {user_prompt}")
+                    print(f"Prompt tokens: {response.usage_metadata.prompt_token_count}")
+                    print(f"Response tokens: {response.usage_metadata.candidates_token_count}")
+
+            if response.function_calls:
+                for function_call_part in response.function_calls:
+                    function_call_result = call_function(function_call_part, verbose)
+
+                    if "error" in function_call_result.parts[0].function_response.response:
+                        messages.append(function_call_result)
+                    else:
+                        messages.append(
+                            types.Content(
+                                role="user",
+                                parts=function_call_result.parts
+                            )
+                        )
+                continue
+
+            if response.text:
+                print(f"Final Response: {response.text}")
+                break
 
     except Exception as e:
-        print(f"Error: {e}", file=sys.stderr)
+        print(f"Error: {e}")
         sys.exit(1)
-
 
 
 if __name__ == "__main__":
